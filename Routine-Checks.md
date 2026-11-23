@@ -41,6 +41,9 @@ running and healthy, and warns when something needs attention:
   [Backup and restore](Backup-and-Restore#rehearse-a-restore).
 - **Check the MDM proxy certificate** if you run one:
   `sudo sentinel-ops mdm-proxy status`.
+- **Check the [expiry calendar](Setup-Checklist#5-things-that-expire)**: the
+  Entra ID client secret, the Cloudflare token, storage credentials. Ask the
+  owner for a replacement a month ahead.
 - **Review credentials** access: `sudo sentinel-ops credentials` (masked) shows
   what exists. Rotate anything that left the team.
 

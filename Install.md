@@ -1,6 +1,6 @@
 # Install
 
-Done the [checklist](Before-You-Install)? Then:
+Done the [setup checklist](Setup-Checklist) and [before you install](Before-You-Install)? Then:
 
 ```bash
 git clone https://github.com/BrainStation-23/ComplianceOS-installer.git
@@ -21,6 +21,10 @@ To install from a branch other than `main`, clone with `--branch <name>`.
 ## What it asks
 
 Every question has a default. Press Enter to accept it.
+
+Answer **no** to any optional feature whose values you don't have yet (Microsoft
+sign-in, CAPTCHA, a remote log backend). Waiting on another team shouldn't hold up
+the install: each feature has its own command to turn it on later.
 
 | Question | Default | Notes |
 |---|---|---|

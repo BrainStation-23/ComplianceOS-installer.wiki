@@ -18,7 +18,14 @@ The usual layout is two hostnames:
 
 ## Steps
 
-1. **DNS.** Point both hostnames at the server's public address.
+Two of these steps belong to other people. Ask early, with their pages:
+the [DNS admin](For-DNS-and-Cloudflare-Admins#dns-records) for the records, and
+the [reverse proxy admin](For-Reverse-Proxy-Admins#the-app-and-supabase-hostnames)
+for the rules and certificates. The
+[infrastructure admin](For-Infrastructure-and-Network-Admins#inbound) opens 443
+and 80 if they aren't already.
+
+1. **DNS.** Point both hostnames at the server's public address (DNS admin).
 
 2. **Move the site to the domain.**
 
@@ -53,7 +60,7 @@ The usual layout is two hostnames:
    `supabase/.env` from `installer.env` and restarts Kong, Auth and the
    frontend, so all of them use the new URLs.
 
-4. **Configure the proxy** with the two rules from the table. Worked
+4. **Configure the proxy** (reverse proxy admin) with the two rules from the table. Worked
    configurations for Zoraxy, nginx, Caddy and Traefik are on the
    [Reverse proxy](Reverse-Proxy) page. Read its
    [things that will bite you](Reverse-Proxy#things-that-will-bite-you) whichever

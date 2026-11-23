@@ -1,5 +1,18 @@
 **[Home](Home)**
 
+**Start here**
+- [Roles](Roles)
+- [Setup checklist](Setup-Checklist)
+
+**For other teams**
+- [Infrastructure and network](For-Infrastructure-and-Network-Admins)
+- [DNS and Cloudflare](For-DNS-and-Cloudflare-Admins)
+- [Reverse proxy](For-Reverse-Proxy-Admins)
+- [Repository (GitHub)](For-Repository-Admins)
+- [Identity (Entra ID)](For-Identity-Admins)
+- [Storage](For-Storage-Admins)
+- [Sentinel Ops administrators](For-Sentinel-Ops-Administrators)
+
 **Set up**
 - [Before you install](Before-You-Install)
 - [Install](Install)

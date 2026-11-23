@@ -10,15 +10,34 @@ This wiki is the installer's only documentation. Each page is a runbook: what
 it is for, the commands to run, how to check they worked, and what to do when
 they didn't.
 
+## Who are you?
+
+Setting up Sentinel Ops involves several people: whoever runs the installer
+rarely controls DNS, Cloudflare, the firewall or Microsoft Entra ID. See
+[Roles](Roles).
+
+| You are | Start at |
+|---|---|
+| **Setting up Sentinel Ops** (the deployer) | [Setup checklist](Setup-Checklist): decide, send requests, collect what you need, then install |
+| Asked to change **DNS or Cloudflare** (records, Turnstile, an API token) | [For DNS and Cloudflare admins](For-DNS-and-Cloudflare-Admins) |
+| Asked for **a server, firewall or port** changes | [For infrastructure and network admins](For-Infrastructure-and-Network-Admins) |
+| Asked to add **reverse proxy** (Zoraxy) rules | [For reverse proxy admins](For-Reverse-Proxy-Admins) |
+| Asked to add a **deploy key** on GitHub | [For repository admins](For-Repository-Admins) |
+| Asked for a **Microsoft Entra ID** app registration | [For identity admins](For-Identity-Admins) |
+| Asked for **backup or log storage** (S3, NAS, BigQuery) | [For storage admins](For-Storage-Admins) |
+| **Running the Sentinel Ops console** | [For Sentinel Ops administrators](For-Sentinel-Ops-Administrators) |
+| Running the server day to day | [Run it day to day](#run-it-day-to-day) below |
+
 ## What do you need to do?
 
 ### Set up a new server
 
-1. [Before you install](Before-You-Install): server, deploy key, DNS, firewall
-2. [Install](Install)
-3. [Go live on a domain](Go-Live-on-a-Domain): TLS and a reverse proxy (Zoraxy, nginx, Caddy, Traefik)
-4. [Set up offsite backups](Offsite-Backups)
-5. Optional: [Windows MDM](Windows-MDM), [Azure AD sign-in](Azure-AD-Sign-In), [Auth hardening](Auth-Hardening)
+1. [Setup checklist](Setup-Checklist): decisions, requests to other teams, the values to have on hand
+2. [Before you install](Before-You-Install): server, deploy key, DNS, firewall
+3. [Install](Install)
+4. [Go live on a domain](Go-Live-on-a-Domain): TLS and a reverse proxy (Zoraxy, nginx, Caddy, Traefik)
+5. [Set up offsite backups](Offsite-Backups)
+6. Optional: [Windows MDM](Windows-MDM), [Azure AD sign-in](Azure-AD-Sign-In), [Auth hardening](Auth-Hardening)
 
 ### Run it day to day
 

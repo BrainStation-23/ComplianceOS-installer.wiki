@@ -1,16 +1,23 @@
 # Before you install
 
 Work through this list before running the installer. Each item is needed partway
-through an install, and finding out then costs a re-run.
+through an install, and finding out then costs a re-run. Most of it comes from
+other people: the [setup checklist](Setup-Checklist) covers the whole set of
+requests, including optional features.
 
 ## Checklist
 
-- [ ] A supported Linux server with enough memory and disk ([below](#server))
-- [ ] Root or `sudo` on it
-- [ ] The **private** deploy key for the application repository ([below](#deploy-key))
-- [ ] If you are serving a domain: DNS for your hostnames already pointing at the server ([below](#dns))
-- [ ] A decision on the firewall: let the installer enable `ufw`, or do it yourself ([below](#firewall))
-- [ ] If you are serving a domain: a reverse proxy, or a plan for one ([Go live on a domain](Go-Live-on-a-Domain))
+| | Item | From |
+|---|---|---|
+| ☐ | A supported Linux server with enough memory and disk, root or `sudo` on it ([below](#server)) | [Infrastructure admin](For-Infrastructure-and-Network-Admins#the-server) |
+| ☐ | Outbound access to GitHub, Docker Hub and package mirrors | [Infrastructure admin](For-Infrastructure-and-Network-Admins#outbound) |
+| ☐ | A deploy key, registered on the application repository ([below](#deploy-key)) | you create it; [Repository admin](For-Repository-Admins) registers it |
+| ☐ | A decision on the firewall: let the installer enable `ufw`, or do it yourself ([below](#firewall)) | you, with the infrastructure admin |
+| ☐ | If serving a domain: DNS for your hostnames pointing at the server ([below](#dns)) | [DNS admin](For-DNS-and-Cloudflare-Admins#dns-records) |
+| ☐ | If serving a domain: reverse proxy rules and certificates | [Reverse proxy admin](For-Reverse-Proxy-Admins) |
+
+You can install without the domain items and [go live on a domain](Go-Live-on-a-Domain)
+later.
 
 ## Server
 
@@ -32,9 +39,10 @@ Ports the stack always uses, so nothing else on the host may hold them:
 
 ## Deploy key
 
-The application repository is private. Create an SSH key pair, register the
-**public** key as a read-only deploy key on the application repository, and put
-the **private** key (not the `.pub`) in one of these places:
+The application repository is private. Create an SSH key pair on the server and
+have a repository admin register the **public** half as a read-only deploy key:
+[For repository admins](For-Repository-Admins) has the commands for both of you.
+Then put the **private** key (not the `.pub`) in one of these places:
 
 ```
 ./deploy_key                    next to install.sh, or in the directory you run it from

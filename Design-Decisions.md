@@ -1141,3 +1141,21 @@ it is read: during a task or an incident, not front to back.
 The cost is that a code change and its documentation are no longer in one pull
 request. [Contributing](Contributing#editing-this-wiki) says how to keep them
 together.
+
+---
+
+## 41. The playbook is organised by role
+
+The person who runs the installer rarely controls everything a full setup needs:
+DNS and Cloudflare (records, the Turnstile widget, the API token for Windows MDM
+certificates), the firewall and port forwards, the reverse proxy, the GitHub
+repository's deploy keys, Microsoft Entra ID, backup storage. The first version
+of this wiki said what each feature needed, but not who provides it, so a deployer
+would find out mid-install that they needed a secret from another team.
+
+So the wiki names the [roles](Roles), and gives each one a page written for that
+person: what is being asked and why, the steps in their own console, and what to
+send back (and which items are secret). The deployer works from a
+[setup checklist](Setup-Checklist): make the decisions, send the requests, collect
+the values on a handover sheet, then install with everything on hand. Secrets that
+expire go in a calendar with whoever renews them.

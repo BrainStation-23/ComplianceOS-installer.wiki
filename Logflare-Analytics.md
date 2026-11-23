@@ -55,6 +55,9 @@ created on a fresh database, so a later `enable` would fail.
 
 ## Where the logs are stored
 
+`remote` and `bigquery` need values from the **storage admin**; send them
+[For storage admins: log storage](For-Storage-Admins#log-storage) first.
+
 | `LOGFLARE_BACKEND` | Logs stored in | Needs |
 |---|---|---|
 | `local` (default) | this server's `_supabase` database, schema `_analytics` | nothing |

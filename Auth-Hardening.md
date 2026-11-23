@@ -5,13 +5,16 @@ a password, and self-hosted there is no per-IP rate limit. Five optional
 settings tighten that. **All are off by default**; each is asked at install time
 and can be changed any time.
 
-| Feature | Name | Needs |
-|---|---|---|
-| Admin-created accounts only | `signup` | nothing |
-| Strong password policy | `password-policy` | nothing |
-| Reject breached passwords | `hibp` | outbound HTTPS from the server to `api.pwnedpasswords.com` |
-| CAPTCHA on sign-in (Cloudflare Turnstile) | `captcha` | a Turnstile widget; outbound HTTPS to `challenges.cloudflare.com`; an application that sends the token |
-| Per-IP rate limiting | `rate-limit` | a reverse proxy that sets a header; port 8000 reachable only through it |
+| Feature | Name | Needs | Ask |
+|---|---|---|---|
+| Admin-created accounts only | `signup` | nothing; Microsoft sign-in users must be provisioned first | |
+| Strong password policy | `password-policy` | nothing | |
+| Reject breached passwords | `hibp` | outbound HTTPS to `api.pwnedpasswords.com` | [Infrastructure admin](For-Infrastructure-and-Network-Admins#outbound) |
+| CAPTCHA on sign-in (Cloudflare Turnstile) | `captcha` | a Turnstile **site key** and **secret key**; outbound HTTPS to `challenges.cloudflare.com`; an application that sends the token | [Cloudflare admin](For-DNS-and-Cloudflare-Admins#turnstile-widget-captcha), [Infrastructure admin](For-Infrastructure-and-Network-Admins#outbound) |
+| Per-IP rate limiting | `rate-limit` | the proxy sets a client-IP header; port 8000 reachable only through it | [Reverse proxy admin](For-Reverse-Proxy-Admins#client-ip-header-for-sign-in-rate-limiting) |
+
+Send those requests before you sit down to enable the feature: the people who
+hold Cloudflare and the proxy are rarely the person running the installer.
 
 ```bash
 sudo sentinel-ops auth status
@@ -73,8 +76,15 @@ is acceptable.
 
 ## captcha: Cloudflare Turnstile on sign-in
 
-1. Create a Turnstile widget in Cloudflare for the application's hostname.
-2. `sudo sentinel-ops auth enable captcha` and enter the site key and secret key.
+**Before you start**, have on hand the **site key** and **secret key** of a
+Turnstile widget for the application's hostname. Someone with access to the
+organisation's Cloudflare account creates it:
+[For DNS and Cloudflare admins: Turnstile widget](For-DNS-and-Cloudflare-Admins#turnstile-widget-captcha)
+has the steps to send them. Then:
+
+```bash
+sudo sentinel-ops auth enable captcha     # asks for the site key and secret key
+```
 
 The **secret** goes only to `supabase/.env` (`TURNSTILE_SECRET_KEY`). The
 **site key** is public: saved in `installer.env` and passed to the frontend.

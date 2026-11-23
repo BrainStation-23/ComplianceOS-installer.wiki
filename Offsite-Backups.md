@@ -15,6 +15,23 @@ deduplicates and applies retention, so copies grow by what changed, not by the
 full size each time. A repository is a URL: a local path, `s3:...`, `b2:...`,
 `sftp:...` and [more](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html).
 
+## Before you start
+
+Ask the **storage admin** for somewhere to put the copies; send them
+[For storage admins: backup storage](For-Storage-Admins#backup-storage). Have on
+hand:
+
+| For | You need | Secret |
+|---|---|---|
+| Secondary | a mounted path on this server, e.g. `/mnt/backup/sentinel-ops` | |
+| Offsite | the repository URL, e.g. `s3:s3.eu-west-1.amazonaws.com/bucket/prod` | |
+| Offsite | the backend credentials, e.g. `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | **yes** |
+| Both | outbound access to the storage endpoint | |
+
+The **repository password** is yours to create (or let `configure` generate).
+Store it in the team password manager before you finish: without it nothing can
+be restored, and it is not recoverable.
+
 ## Set it up
 
 1. **Configure each copy.**

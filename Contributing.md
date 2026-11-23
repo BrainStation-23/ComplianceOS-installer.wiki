@@ -53,6 +53,12 @@ House rules:
 - **One home per fact.** Explain a thing on one page and link to it from others.
   The [command reference](Command-Reference) and
   [configuration reference](Configuration-Reference) list everything once.
+- **Say who provides what.** If a feature needs something from someone other
+  than the deployer (a key, a record, a port), add it to the
+  [setup checklist](Setup-Checklist), the [roles](Roles) table, and the right
+  `For-…` page, with step-by-step instructions written for that person and a
+  "send back" list. The feature page starts with a "before you start" pointing
+  there.
 - **Every new command or setting** gets a row in the command or configuration
   reference, and a home on a runbook page.
 - **New design decisions** get the next number on

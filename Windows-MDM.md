@@ -31,73 +31,33 @@ PCs use the same hostname for both.
 This holds whatever proxy runs on 443: even nginx or Caddy, which *can* request
 client certificates, must not on the MDM hostname.
 
-## What has to be in place
+## Before you start: who provides what
 
-| What | Who | Notes |
-|---|---|---|
-| A hostname for MDM, e.g. `mdm.example.com` | IT (DNS) | Public and **permanent**: changing it means every PC enrolls again. Same public address as your other hostnames. |
-| A Zoraxy rule for it, with a certificate | IT or you | Target `127.0.0.1:41820` (the frontend), like the app's own rule. ACME certificate. |
-| **Port 9443 reaching the server** | IT (network) | The one new thing. |
-| A certificate for port 9443 | IT or you | A **Cloudflare API token** (the installer gets and renews a Let's Encrypt certificate), or the paths of Zoraxy's certificate files. |
-| The MDM proxy, and the port in the console | You | [Set it up](#set-it-up) |
+Windows MDM needs something from four other roles. Send these requests first,
+with the linked page; each says what to do and what to send back. Then set it up
+when everything on the right is on hand.
 
-When Zoraxy and Sentinel Ops run on the same server, nothing is added to Zoraxy
-for port 9443: those connections never go through it.
+| Role | They do | You get | Their page |
+|---|---|---|---|
+| DNS admin | a record for the MDM hostname, **DNS only** (grey cloud) on Cloudflare | the hostname resolves | [DNS records](For-DNS-and-Cloudflare-Admins#dns-records) |
+| Reverse proxy admin | a rule and ACME certificate for the MDM hostname on 443, to the frontend | Zoraxy serves the hostname with a trusted certificate | [The MDM hostname](For-Reverse-Proxy-Admins#the-mdm-hostname) |
+| Infrastructure admin | TCP 9443 in, all the way to the Sentinel Ops server | port 9443 reachable from outside | [Inbound](For-Infrastructure-and-Network-Admins#inbound) |
+| **Either** Cloudflare admin | an API token with *Zone → DNS → Edit* on the zone | the **API token** (secret) | [API token](For-DNS-and-Cloudflare-Admins#api-token-for-windows-mdm-certificates) |
+| **or** Reverse proxy admin | the proxy's certificate files for the MDM hostname, on this server | two **file paths** | [Certificate files](For-Reverse-Proxy-Admins#certificate-files-for-the-mdm-port) |
+| Sentinel Ops administrator | **Settings → MDM** in the console, then a test PC | the console shows the check-in address with `:9443` | [Windows MDM](For-Sentinel-Ops-Administrators#windows-mdm) |
 
-## Message for IT
+Use the Cloudflare token if the domain's DNS is on Cloudflare: the server then
+gets and renews its own certificate, and nothing is copied between machines. The
+token stays on the server and is used at every renewal, so it must not be revoked.
 
-Copy this and fill in your hostname:
-
-> We're turning on Windows device management in Sentinel Ops. Windows PCs need
-> to reach the Sentinel Ops server on a new port, **TCP 9443**, using the same
-> hostname as the rest: `mdm.example.com`. Port 443 stays as it is, through
-> Zoraxy. Please:
->
-> 1. **DNS and Zoraxy**: if `mdm.example.com` doesn't exist yet, point it at
->    our public address, and add a Zoraxy proxy rule for it to the Sentinel Ops
->    frontend (`127.0.0.1:41820`) with an ACME certificate, like the app's rule.
-> 2. **Allow inbound TCP 9443 to the Sentinel Ops server** from the internet
->    (wherever company laptops connect from): the cloud security group, or port
->    forwarding on the router or firewall in front of the server, the same way
->    443 reaches it today. The server's own firewall (ufw/firewalld) is opened by
->    our installer.
-> 3. **If Zoraxy and Sentinel Ops are on different machines**, port 9443 must end
->    up at the **Sentinel Ops** machine, not Zoraxy's:
->    - if the public address is on a router or firewall: forward 9443 to the
->      Sentinel Ops server;
->    - if the public address is on the Zoraxy machine itself: in Zoraxy, add a
->      **Stream Proxy** rule (TCP, listening on 9443, to the Sentinel Ops
->      server's 9443). It only passes the connection through; Zoraxy doesn't
->      decrypt it.
-> 4. **A certificate for port 9443**, one of:
->    - if our DNS is on Cloudflare: a Cloudflare **API token** with
->      *Zone → DNS → Edit* on the zone of `mdm.example.com` (the "Edit zone DNS"
->      template), and the `mdm.example.com` record set to **DNS only** (grey
->      cloud), not proxied;
->    - otherwise, **where Zoraxy keeps the certificate files** for
->      `mdm.example.com` (`conf/certs/mdm.example.com.pem` and `.key`). If Zoraxy
->      runs in Docker, the path on the host. If Zoraxy is on another machine,
->      those two files need copying to the Sentinel Ops server whenever Zoraxy
->      renews them (every couple of months); a scheduled copy is fine.
-> 5. **If our office network restricts outgoing ports**, allow outbound TCP 9443
->    to `mdm.example.com`.
-
-Which items apply:
-
-- **Zoraxy and Sentinel Ops on the same server** (usual): 1, 2 and 4. The
-  certificate paths are local and the installer refreshes its copy itself.
-- **Zoraxy elsewhere, public address on a router/firewall:** the router sends
-  443 to Zoraxy and 9443 to the Sentinel Ops server. Prefer the Cloudflare
-  certificate; otherwise copy Zoraxy's files over on each renewal.
-- **Zoraxy elsewhere, holding the public address itself:** a Zoraxy Stream Proxy
-  on 9443 to the Sentinel Ops server. Certificate as above.
-- **Cloud server (AWS, Azure, …):** allow inbound TCP 9443 in the security group,
-  as for 443.
+When Zoraxy and Sentinel Ops run on the same server (the usual case), nothing is
+added to Zoraxy for port 9443: those connections never go through it.
 
 ## Set it up
 
-Do **all three** parts. Each looks finished on its own, and missing any one
-breaks enrollment or check-ins.
+Three parts have to be done, by different people: the proxy rule on 443, the MDM
+proxy on 9443, and the console settings. Each looks finished on its own, and
+missing any one breaks enrollment or check-ins. Use the same port everywhere.
 
 1. **Update** the installer and the application (the console needs the MDM port
    setting):
@@ -107,20 +67,20 @@ breaks enrollment or check-ins.
    sudo sentinel-ops update app
    ```
 
-2. **The console: Settings → MDM.** Create the **Windows device CA**, set the
-   **MDM hostname** (`mdm.example.com`) and the **MDM port** (`9443`), and save.
-   The card shows the two addresses PCs will use. Set the port **before** PCs
-   enroll: a PC keeps the check-in address it enrolled with.
+2. **Check the proxy rule on 443** is in place (the reverse proxy admin's part):
+   the first `openssl` line in [check it from outside](#check-it-from-outside)
+   must show your hostname and a trusted certificate, not `Zoraxy Self-host`.
+   The certificate from step 3 only covers port 9443; two certificates for one
+   name is normal.
 
-3. **The installer: the MDM proxy**, with the **same port** as in the console.
-   With a Let's Encrypt certificate through Cloudflare DNS (it asks for the
-   token):
+3. **Start the MDM proxy.** With the Cloudflare API token (it asks for it; never
+   pass it as an option):
 
    ```bash
    sudo sentinel-ops mdm-proxy enable --port 9443 --cloudflare --domain mdm.example.com
    ```
 
-   Or with Zoraxy's certificate files:
+   Or with the proxy's certificate files:
 
    ```bash
    sudo sentinel-ops mdm-proxy enable --port 9443 \
@@ -130,17 +90,12 @@ breaks enrollment or check-ins.
 
    It checks the certificate and key belong together and haven't expired, opens
    the port in the server's firewall, and starts the proxy. A daily timer renews
-   the Let's Encrypt certificate, or picks up Zoraxy's renewed files. `--email`
+   the Let's Encrypt certificate, or picks up the proxy's renewed files. `--email`
    gives Let's Encrypt an address for notices. Unattended, pass the token in the
-   environment, never as an option:
+   environment:
    `sudo CLOUDFLARE_API_TOKEN=... sentinel-ops -y mdm-proxy enable --cloudflare --domain mdm.example.com`.
 
-4. **Zoraxy: a rule for the MDM hostname on 443**, to `127.0.0.1:41820`, with its
-   own ACME certificate. Discovery, sign-in and enrollment arrive here. The
-   certificate from step 3 only covers port 9443; two certificates for one name
-   is normal.
-
-5. **Check it**, then [from outside](#check-it-from-outside):
+4. **Check it**, then [from outside](#check-it-from-outside):
 
    ```bash
    sudo sentinel-ops mdm-proxy status    # every line green
@@ -148,11 +103,14 @@ breaks enrollment or check-ins.
 
    It should show the proxy running, the certificate valid, client certificates
    requested, and `/ManagementServer/MDM.svc` answering 401 without a
-   certificate (the request reached the app with the proxy secret).
+   certificate (the request reached the app with the proxy secret). It also
+   prints the port the console must show.
 
-6. **Enroll one test PC** (Pro, Enterprise or Education; Home can't enroll):
-   **Windows MDM → Enroll in MDM** on its device page. Within a few minutes its
-   card should show a **last check-in**. Only then roll out.
+5. **Hand over to the Sentinel Ops administrator** with the hostname and port.
+   They set **Settings → MDM** (Windows device CA, MDM hostname, MDM port) and
+   enroll one test PC: [For Sentinel Ops administrators](For-Sentinel-Ops-Administrators#windows-mdm).
+   The port must be set **before** PCs enroll: a PC keeps the check-in address it
+   enrolled with. Roll out only once the test PC shows a **last check-in**.
 
 ### Check it from outside
 
@@ -173,7 +131,7 @@ curl -s -X POST -o /dev/null -w "%{http_code}\n" https://$H:9443/ManagementServe
 
 | You get | It means |
 |---|---|
-| `CN=Zoraxy Self-host`, "self-signed certificate" on 443 | Zoraxy has no rule or certificate for this hostname (step 4) |
+| `CN=Zoraxy Self-host`, "self-signed certificate" on 443 | Zoraxy has no rule or certificate for this hostname: [the reverse proxy admin](For-Reverse-Proxy-Admins#the-mdm-hostname) |
 | A 3xx from `Discovery.svc` | Same: Zoraxy sends the hostname to its default site |
 | A certificate for a **different** hostname on either port | That port leads to another installation (e.g. staging) |
 | No connection on 9443 | The proxy isn't running, or the port isn't forwarded or allowed |
@@ -212,7 +170,7 @@ curl -s -X POST -o /dev/null -w "%{http_code}\n" https://$H:9443/ManagementServe
 
 | What you see | Likely cause | Do |
 |---|---|---|
-| Windows: "Website certificate problem" while enrolling | 443 serves an untrusted certificate for the MDM hostname, usually Zoraxy's default | Step 4, then check from outside |
+| Windows: "Website certificate problem" while enrolling | 443 serves an untrusted certificate for the MDM hostname, usually Zoraxy's default | Ask [the reverse proxy admin](For-Reverse-Proxy-Admins#the-mdm-hostname) for the rule, then check from outside |
 | Windows: `0x80192F0C` while enrolling | Something on 443 asks for a client certificate on the MDM hostname | Turn that off on 443 |
 | PCs enroll, console says none has checked in | MDM port not set in the console, or 9443 doesn't reach the server | Check **Settings → MDM** shows `:9443`; check from outside |
 | `mdm-proxy status`: "Reaches the app: 503" | No proxy secret in the app yet | `sudo sentinel-ops update app` |

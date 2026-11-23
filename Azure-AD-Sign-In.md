@@ -10,13 +10,24 @@ Adds Microsoft Entra ID (Azure AD) as a sign-in provider. Off by default.
    <API_EXTERNAL_URL>/auth/v1/callback
    ```
 
-   e.g. `https://supabase.example.com/auth/v1/callback`. `sentinel-ops azure
-   status` prints the current value. Set your [domain](Go-Live-on-a-Domain)
-   first: the URI follows `API_EXTERNAL_URL`.
+   e.g. `https://supabase.example.com/auth/v1/callback`. You can send it before
+   the install: it is the Supabase hostname you agreed on, plus
+   `/auth/v1/callback`. On an installed server:
 
-2. **Register an app in Entra ID** (App registrations → New registration) with
-   that redirect URI (platform: Web). Note its **Application (client) ID** and
-   **Directory (tenant) ID**, and create a **client secret**.
+   ```bash
+   grep API_EXTERNAL_URL /opt/sentinel-ops/config/installer.env    # then add /auth/v1/callback
+   ```
+
+   It follows `API_EXTERNAL_URL`, so register the URI for your final
+   [domain](Go-Live-on-a-Domain), not a LAN address.
+
+2. **Ask an Entra ID admin to register the app.** Send them the redirect URI
+   and [For identity admins](For-Identity-Admins), which has every step. They
+   send back the **Application (client) ID**, the **Directory (tenant) ID**, the
+   **client secret value** (through a password manager) and the secret's
+   **expiry date**. Put that date in the
+   [renewal calendar](Setup-Checklist#5-things-that-expire): when it passes,
+   Microsoft sign-in stops for everyone.
 
 3. **Enable it** (the installer also asks at install time):
 
@@ -35,6 +46,10 @@ Adds Microsoft Entra ID (Azure AD) as a sign-in provider. Off by default.
    provision the user first.
 
 Turn it off with `sudo sentinel-ops azure disable`.
+
+**Renewing the secret:** the identity admin creates a new secret before the old
+one expires. Run `sudo sentinel-ops azure enable` again: it keeps the client and
+tenant IDs as defaults and asks for the secret. Then they delete the old secret.
 
 ## Where the settings live
 
