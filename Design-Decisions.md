@@ -1,7 +1,11 @@
-> Source: [`docs/DECISIONS.md`](https://github.com/BrainStation-23/SentinelOps-installer/blob/main/docs/DECISIONS.md) in the repository. Change it there first, then update this page to match.
+# Design decisions
 
-Where the implementation departs from the original plan, and why. Each of these
-is a deliberate choice, not an omission.
+Why the installer works the way it does, where it departs from the original plan,
+and what was deliberately not done. Each entry is a choice, not an omission.
+
+Code comments refer to these by number (`Design-Decisions #34`). Numbers are
+permanent: a new decision gets the next number, and a decision that is reversed
+gets a new entry pointing back at the old one rather than being rewritten.
 
 ---
 
@@ -168,9 +172,12 @@ What the installer owns instead is a stable contract: the frontend on
 `APP_BIND:APP_PORT` (default `127.0.0.1:41820`) and Supabase Kong on
 `127.0.0.1:8000`, both loopback-bound so nothing is publicly exposed by accident.
 `sentinel-ops status` and the post-install summary print both, and
-[Reverse proxy and domains](Reverse-Proxy-and-Domains) carries worked nginx, Caddy and Traefik
+the [Reverse proxy](Reverse-Proxy) page carries worked nginx, Caddy and Traefik
 configurations plus the two failure modes that actually bite — missing WebSocket
 headers breaking Realtime, and nginx's 1 MB body limit rejecting Storage uploads.
+Because the proxy is not ours, the installer checks it instead of configuring
+it: `sentinel-ops domain status` pushes one upload chunk through the public URL
+and reports a 413 (see 32).
 
 Supabase's Kong gateway is untouched. It was never the thing that needed
 replacing.
@@ -602,7 +609,7 @@ restore drill. That would need a disposable database instance's worth of
 extra lifecycle management (start it, wait for it, tear it down, on every
 scheduled cycle) for a guarantee stronger than what checksums plus a
 repository-level integrity check already catch: corruption, truncation, a
-silently-failed upload. `docs/BACKUPS.md` states this boundary explicitly and
+silently-failed upload. [Backup and restore](Backup-and-Restore#rehearse-a-restore) states this boundary explicitly and
 recommends operators test a real restore themselves periodically, so the
 gap is a stated scope decision, not something to rediscover mid-incident.
 
@@ -611,7 +618,7 @@ gap is a stated scope decision, not something to rediscover mid-incident.
 The optional gotrue settings in `lib/hardening.sh` (password policy, breached
 passwords, CAPTCHA, rate-limit header) have no wiring at all in upstream's
 `docker-compose.yml`, not even commented out. Azure AD
-(`azure_patch_compose`, see `docs/AZURE-AD.md`) can be enabled by
+(`azure_patch_compose`, see [Azure AD sign-in](Azure-AD-Sign-In#how-it-works)) can be enabled by
 uncommenting lines that upstream already ships. These settings have no such anchor, so patching them in would
 mean inserting new lines into a vendored file, and `update supabase`
 overwrites that file every time.
@@ -713,3 +720,424 @@ who runs into a running auto-update gets a clear refusal rather than a second
 interleaved deployment. An auto-update that runs into an operator skips that
 cycle. Auto-update never updates the installer itself: that stays an
 explicit `self-update` (see 29).
+
+## 31. The image build checks DNS first and retries only network failures
+
+The Dockerfile's `# syntax=` line and its base images are pulled from Docker
+Hub on every build, so a host whose resolver is flaky fails the build with a
+BuildKit trace about anonymous tokens, which says nothing about DNS. Before
+building, `frontend_registry_preflight` resolves Docker Hub's hosts (waiting up
+to 30s) and, if that fails, stops with an error that names DNS and the commands
+to check it. It is skipped when Docker is configured with a proxy, because the
+proxy resolves names and this host does not have to.
+
+A build that still fails is retried twice (15s, then 30s), but only when its
+output looks like a DNS or network error (`is_network_error`). A compile error
+is not retried. Retrying it would only fail again more slowly. The retry
+matters most for auto-update: a failed update holds its commit until the
+branch moves on (see 30), so one short DNS blip would otherwise block
+deployment until the next push.
+
+---
+
+## 32. Storage's upload limit ships as a generated overlay, and is checked through the proxy
+
+Upstream's `docker-compose.yml` hard-codes `FILE_SIZE_LIMIT: 52428800` (50
+MiB) in the storage service's environment; it is not read from `.env`. Storage
+enforces the smaller of that and the bucket's own limit, so the application's
+4 GiB `app-installers` bucket was capped at 50 MiB and larger App Catalog
+installers could not be uploaded.
+
+The override is `supabase/docker-compose.sentinel-storage.yml`, registered in
+`COMPOSE_FILE` - the same mechanism, and for the same reason, as the auth
+hardening overlay (28): `update supabase` re-syncs `docker-compose.yml` from
+upstream, but never ships a file by this name. It sets both `FILE_SIZE_LIMIT`
+and `UPLOAD_FILE_SIZE_LIMIT`, because Storage prefers the latter when both
+exist. Unlike the hardening overlay it is always on: the limit is
+`STORAGE_FILE_SIZE_LIMIT` in `installer.env` (4 GiB by default), and a value
+that is not a byte count falls back to the default rather than reaching Compose.
+It is written on install, `update supabase` and `repair apply`; `repair apply`
+recreates only `storage`, and only when the overlay or its registration changed.
+
+The overlay registers with `present`, not by moving itself to the end of
+`COMPOSE_FILE` the way the hardening overlay does. Two overlays that both
+insisted on being last would swap places on every run, and `repair` would read
+that as drift and restart services every time.
+
+There are two checks, because they answer different questions:
+
+- `status` sends a TUS `OPTIONS` and reads `Tus-Max-Size`: through the gateway
+  (is Storage configured?) and through `SUPABASE_PUBLIC_URL` when that is
+  elsewhere (does the public route reach Storage?). It warns when the
+  advertised limit is below the configured one. An `OPTIONS` has no body, so it
+  cannot see a proxy's body limit.
+- `domain status` sends one 7 MiB TUS `PATCH` to an upload that does not
+  exist. Storage answers that with a 4xx of its own, so a 413 can only come from
+  something in front of it. This sends real bytes, so it is not part of the
+  routine `status`.
+
+Both send the `apikey` header, which the gateway requires on every route; the
+TUS `OPTIONS` route itself needs no JWT.
+
+---
+
+## 33. Image cleanup removes superseded tags, not just dangling images, and keeps the rollback image
+
+Nothing removed images, so every deployment grew the disk, and auto-update did
+it unattended. Most of the growth is not "dangling": each build keeps its
+`sentinel-ops:<sha>` tag, and each Supabase update leaves the previous version
+of every service image tagged. `docker image prune` would have recovered very
+little, and `docker image prune -a` or `docker system prune` would remove other
+workloads' images on a shared host.
+
+So cleanup works by repository and keep-list (`lib/images.sh`):
+
+- **Application:** every `APP_IMAGE_NAME` tag except `APP_IMAGE`,
+  `PREVIOUS_APP_IMAGE` and `:latest`. `rollback` needs the previous image to
+  still exist, so it is always kept. Untagged builds are removed by label: every
+  build carries `--label org.sentinel-ops.component=frontend`, set on the
+  command line rather than in the Dockerfile, because the repository's own
+  Dockerfile takes precedence over the installer's (4).
+- **Supabase:** `docker compose config --images` lists what the stack uses now.
+  For each of those repositories, the other local tags go. Repositories the
+  config does not name are left alone, and a digest-pinned reference is skipped
+  because it says nothing about which tags are older.
+- **Build cache:** `docker builder prune --filter until=168h`. This is the one
+  host-wide step, because build cache cannot be told apart by project. It is
+  only cache, so the cost to anyone else is a slower build.
+
+Removal is plain `docker rmi`, never `-f`, and skips any image a container,
+running or stopped, still uses (a leftover staging container, say). A tag that
+points at the same image as a kept one is left alone, since untagging it frees
+nothing.
+
+Cleanup runs only after an update has fully succeeded and recorded its new
+state, never on a failed or rolled-back one, so the operator still has every
+image to investigate with. A cleanup problem is logged as a warning and never
+fails the update. `IMAGE_CLEANUP_ENABLED=false` turns the automatic step off,
+and `sentinel-ops cleanup [--dry-run]` runs it on demand under the update lock.
+
+## 34. Backups before an app update leave Storage out, retention also caps size, and container logs are capped by an overlay
+
+A host filled its disk. Images were already cleaned up (33), but three other
+things grew with no size limit:
+
+- **Backups.** Every `update app`, including every auto-update, took a full
+  backup, and a full backup archives all of `supabase/volumes/storage`. That
+  holds App Catalog installers of up to 4 GiB each, already compressed, so
+  gzip barely shrinks them. With retention counting backups (10) and ignoring
+  their size, the disk held ten copies of Storage, refreshed on every deploy.
+- **Container logs.** Docker's default `json-file` driver keeps a container's
+  output forever, and upstream's compose file sets no limit.
+- **Installer logs.** One file per update, cleanup and run, never removed.
+
+**Backups.** An application update changes the database, edge functions and
+frontend, never Storage. So `backup_create` takes a scope, and the backup
+before `update app` (and before the first migration run) is `db`: everything
+but `storage.tar.gz`. A Supabase update, the schedule and `backup create` stay
+`full`. A pre-restore safety backup matches the restore's scope. The scope is
+recorded in `metadata.txt`. A backup without one predates scopes and was full.
+
+Retention keeps `BACKUP_RETENTION_COUNT` and adds `BACKUP_RETENTION_MAX_GB`
+(default `auto`, a fifth of the backup filesystem): the oldest go until the
+rest fit. The newest backup and the newest full backup are never removed. The
+latter is the only local copy of Storage, and a week of database-only
+backups must not push it out. That lets the count or size limit be exceeded,
+and the alternative, a set of backups with no Storage in it, is worse.
+
+Before writing anything, a backup estimates its size (`pg_database_size` of
+every database, plus `du` of Storage for a full one) and refuses to start
+without that, 10% and 1 GiB to spare. A backup that half-fills the last of
+the disk takes Postgres down with it. Where a backup failure was already
+non-fatal (before `update app`), this is a warning like any other.
+
+A failed `tar` now fails the backup and removes its directory. It used to be
+a warning, leaving a truncated archive that `checksums.txt` then vouched for,
+so `backup verify` passed a corrupt backup. On a full disk that is the backup
+someone reaches for.
+
+**Container logs.** The limit goes in a generated Compose overlay,
+`docker-compose.sentinel-logging.yml`, registered in `COMPOSE_FILE` like the
+storage and auth overlays (28, 32), and in `--log-opt` arguments for the
+frontend and MDM proxy containers. `/etc/docker/daemon.json` would have been
+one line, but it changes every container on the host (a Zoraxy container, say)
+and needs a Docker restart, which is not this installer's call to make.
+
+Compose has no "every service" key, so the overlay names each one. The list
+comes from `docker compose config --services`, read with every overlay but
+this one. Otherwise, once upstream drops a service, the stale overlay would
+make Compose refuse the very config the overlay is regenerated from. It is
+regenerated where the service list can change: install (before and after the
+analytics overlay adds `analytics` and `vector`), `update supabase` and
+`repair apply`. The driver stays `json-file`, which `vector` still reads
+through the Docker API.
+
+**Installer logs** older than `LOG_RETENTION_DAYS` (30) are removed after
+updates and by `cleanup`.
+
+**Auto-update** skips a cycle, without holding the commit, while less than
+`AUTO_UPDATE_MIN_FREE_GB` (5) is free where it would write. An unattended
+update that builds an image and takes a backup on a nearly full disk is how
+the disk ends up full.
+
+`sentinel-ops cleanup` covers all of it, since it should be the one command
+for an operator who is out of space. Backups and logs are pruned even when
+Docker is down, which on a full disk it may well be.
+
+Not done: Logflare's analytics tables live in Postgres and grow with it,
+making every `database.sql` bigger too. That needs a retention setting inside
+Logflare, which is worth adding only if the dump turns out to be large.
+
+---
+
+## 35. The database dump leaves log and telemetry data out, by a denylist, and is compressed
+
+Every backup was one `pg_dumpall` of the whole cluster, written as plain
+text. That took everything:
+
+- the `_supabase` database's `_analytics` schema, which is Logflare's whole
+  log store (6, and the "Not done" in 34);
+- Supabase housekeeping that grows without bound: `auth.audit_log_entries`,
+  `net._http_response`, `cron.job_run_details`, the `pgmq.a_*` archives and
+  the `realtime.messages` partitions;
+- the application's rolling and derived telemetry.
+
+None of that is needed to bring an install back, and it was uncompressed SQL
+copied into every backup and every restic snapshot.
+
+**What changed.** `pg_dumpall` cannot leave table data out, so the dump is
+now built from parts:
+
+1. `pg_dumpall --globals-only` for the roles.
+2. For each database that takes connections, a `\connect` and then
+   `pg_dump --exclude-table-data=...`.
+3. The whole stream goes through `gzip --rsyncable` into `database.sql.gz`.
+   `--rsyncable` keeps unchanged stretches byte-identical after compression,
+   so restic still deduplicates.
+
+The excluded tables keep their definitions, so a restore recreates them
+empty and Logflare, Studio and the application start as usual. `--create` is
+left out because Supabase creates its own databases, and dropping
+`_supabase` while Logflare holds connections to it would fail the restore.
+`metadata.txt` records what was left out, and a restore says so. Restore
+reads both `database.sql.gz` and the old `database.sql`.
+
+The list is `BACKUP_EXCLUDE_DATA_DEFAULT` in `lib/backup.sh`. Operators add to
+it with `BACKUP_EXCLUDE_DATA`, or set `BACKUP_INCLUDE_LOG_DATA=true` to dump
+everything again. `sentinel-ops backup size` shows the largest tables of each
+database and which ones a backup takes, so the list can be tuned from
+numbers rather than guesses. The free-space estimate (34) subtracts the
+excluded tables.
+
+**Why a denylist and not the application's `backup_table_registry`.** The
+application has a table that lists which `public` tables to back up. It is
+the allowlist of the *in-app* export: JSONL files written to the `backups`
+bucket. Many of its exclusions are there for security, not because the data
+is disposable:
+
+- `mdm_certificate_authorities`, `apple_mdm_push_certificates`,
+  `agent_disk_recovery_keys`, `agent_passwords`, `integration_secrets`;
+- and, since it only names `public`, all of `auth`, `vault` (BitLocker and
+  FileVault keys, the MDM CA keys, the backup keys), `storage.objects` and
+  the schema itself.
+
+This backup is the disaster-recovery copy. If it followed the registry, a
+restored install would have no users, no MDM CA (so every enrolled device
+would have to enroll again) and no escrowed recovery keys. The registry is
+still where the application-side part of the denylist comes from: the rows
+it marks derived, rolling or transient. Those are listed by name here,
+because the registry says so only in its free-text `reason` column. If that
+list starts to drift, the fix is a structured `regenerable` column in the
+registry, read here.
+
+Audit trails stay in (`user_activity_logs`, `command_audit_logs`, the
+`*_change_audit` tables). They look like logs, but for a compliance product
+they are evidence. `audit_logs` was first kept with them, and is now left
+out; see 36.
+
+**The in-app backups' bucket leaves `storage.tar.gz`.** Those backups are
+already copies, sent to their own destinations. Archiving them again inside
+every full installer backup only doubled their size. Their `storage.objects`
+and `public.backups` rows are still in the dump. After a full restore, the
+files are wherever their destinations kept them, and the restore says so.
+
+---
+
+## 36. `audit_logs` and its partitions leave the database dump
+
+35 kept `public.audit_logs` as an audit trail. It is not one: despite the
+name, it is the agents' log ingest (`device_id`, `log_category`,
+`event_type`, `event_data`), and it was most of every backup, taken again
+before every application update.
+
+The application treats it as rolling data. It is partitioned by day
+(`audit_logs_yYYYYmMMdDD`, plus `audit_logs_default`), and the
+`audit-logs-rollover` cron job drops partitions older than 7 days. A backup
+copy of it is out of date within a week, and nothing references it by
+foreign key, so a restore with it empty is consistent.
+
+**The pattern is `postgres:public.audit_logs*`, not the table name.**
+`pg_dump` writes each partition's data as its own table, so
+`--exclude-table-data=public.audit_logs` alone would still dump every row.
+PostgreSQL 16's `--exclude-table-data-and-children` would cover that, but
+Supabase runs 15. The `*` matches the parent, the daily partitions and the
+default partition, and nothing else (`command_audit_logs` and
+`user_activity_logs` do not start with `audit_logs`). It is the same
+approach as `realtime.messages*`.
+
+The real audit trails, `user_activity_logs`, `command_audit_logs` and the
+`*_change_audit` tables, stay in. `BACKUP_INCLUDE_LOG_DATA=true` still
+takes everything.
+
+---
+
+## 37. Logflare's logs can be purged, aged out, and stored off the server
+
+Logflare's Postgres backend kept every container log line, forever, in the
+local `_supabase` database. Nothing deleted them, and the documented way to
+reclaim the space was `DROP SCHEMA _analytics CASCADE`. That also drops
+Logflare's metadata, which lives in the same schema. The schema is created by
+Supabase's database init scripts, which only run on a fresh database, so a
+later `logflare enable` would have no schema to start in.
+
+**Purge and retention touch the log tables only.** Logflare's Postgres
+adaptor writes one `log_events_<source token>` table per source, with a
+`timestamp TIMESTAMP` column (UTC, BRIN-indexed). `purge` truncates those
+tables. `--older-than` and retention delete old rows and run a plain
+`VACUUM`, not `VACUUM FULL`, which would lock the table Logflare is writing
+to. When a table has nothing newer than the cutoff, which is the usual case on
+the first run, it is truncated instead. Table names are checked against
+`^log_events_[A-Za-z0-9_]+$` before they go into SQL.
+
+**Retention is off for existing installations.** An empty
+`LOGFLARE_RETENTION_DAYS` counts as 0, so updating the installer deletes
+nothing on its own. New installs are asked, with 7 offered. The timer reads
+the value each time it runs, so changing it never rewrites the units.
+
+**Backends.** Decision 6 called BigQuery an operator decision not to automate.
+It is still opt-in, but now asked at install time alongside a remote Postgres,
+because running out of disk to logs turned out to be the real problem. Both
+leave upstream's compose files untouched. A generated
+`docker-compose.sentinel-analytics.yml`, listed after upstream's
+`docker-compose.logs.yml`, overrides the `analytics` service. In single-tenant
+mode, Logflare (`config/runtime.exs`) selects the Postgres backend whenever
+`POSTGRES_BACKEND_URL` is not nil, and an empty string still counts. So the
+BigQuery overlay removes the variable with Compose's `!reset` tag rather than
+blanking it. That needs Compose 2.24 or later, which is checked before
+switching. Logflare's metadata stays local either way; only the log tables
+move.
+
+The overlay is listed only while upstream's logs overlay is. On its own it
+would define `analytics` without an image, and Compose would refuse to start
+the stack. The container log-limit overlay (34) has the same trap.
+
+---
+
+## 38. Postgres and PostgREST are sized for the host by a generated overlay
+
+Upstream's compose file runs Postgres with the image defaults
+(`shared_buffers` 128 MB, `work_mem` 4 MB, no parallelism tuning) and
+PostgREST with its default pool on any host. On a 16 GB / 16-core server with
+~100 agents, blocked agent calls held PostgREST connections for seconds.
+The lock contention itself is an application fix, but once it is fixed the
+host still runs with laptop-sized settings.
+
+**Where the values go.** A generated overlay,
+`docker-compose.sentinel-db-tuning.yml`, registered in `COMPOSE_FILE` like the
+storage, auth and logging overlays (28, 32, 34), so `update supabase` never
+reverts it. Three alternatives were rejected:
+
+- A `tuning.conf` mounted into the container and included from
+  `postgresql.conf`: the image's `postgresql.conf` is upstream's and is
+  refreshed on update, so the include would need re-patching every time.
+- `ALTER SYSTEM`: it lives in the data directory, is invisible in the
+  deployment files, and needs a running database to apply.
+- `PGRST_DB_POOL` in `supabase/.env`, as first proposed: upstream's compose
+  file does not pass it through to the `rest` container, so it would do
+  nothing. The overlay sets it in `rest`'s environment.
+
+Compose replaces a `command:` list rather than merging it, so the overlay
+holds upstream's command, read from `docker compose config --format json`
+without this overlay, with the `-c` settings appended. Any `-c` upstream sets
+for a parameter we manage is dropped, so re-running never stacks them. If the
+command cannot be read, upstream's long-standing command is used. A `-c` on
+the command line wins over both `postgresql.conf` and `postgresql.auto.conf`.
+
+`shm_size` is raised with the rest: parallel query allocates its shared
+memory in `/dev/shm`, and Docker's 64 MB default fails parallel plans once
+`max_parallel_workers` goes up.
+
+**Formulas, not a lookup table.** Each value scales with RAM or cores and is
+clamped, so a 2 GB test VM and a 256 GB server both get sane values (see the
+table in [Database sizing](Database-Sizing#the-values)). RAM is rounded to the nearest GiB so a 16 GB host
+gets exactly 4 GB of `shared_buffers`. `DB_TUNING_MEMORY_MB` and
+`DB_TUNING_CPUS` size for less than the whole host, and `DB_TUNING=off`
+unregisters the overlay.
+
+**Restarts.** The overlay is rewritten only when a value changes, and only
+then are `db` and `rest` recreated (`--no-deps`, so nothing else restarts).
+`repair apply` also recreates them when the overlay is right but the running
+`shared_buffers` differs, which means Postgres never restarted onto it.
+
+**Not done:**
+
+- PostgREST is not moved to the pooler's transaction port. It pools its own
+  connections, and through a transaction-mode pooler it loses prepared
+  statements and the `LISTEN` channel that reloads its schema cache after a
+  migration.
+- Per-role timeouts for the agent role and autovacuum settings on churn
+  tables are per-object settings every deployment needs, so they belong in
+  the application's migrations. [Database sizing](Database-Sizing#not-set-here) documents them and how to check
+  them.
+
+## 39. `disk` measures the whole stack against the host, and reclaims through the existing pruners
+
+Every part of the installation has a limit (#34), but when the disk is full
+the operator still has to work out by hand which part is big, and whether
+the growth is this stack at all. `sentinel-ops disk` does that sum
+(`lib/disk_report.sh`):
+
+- **Ours** is everything under `INSTALL_DIR`, plus in Docker: the application
+  repository's images, the images of the repositories the Supabase compose
+  config names, the writable layers and log files (rotated ones included) of
+  the compose project's containers and the frontend, and the project's named
+  volumes.
+- **Other Docker** is `docker system df`'s totals minus ours, plus other
+  containers' log files (Docker's totals leave log files out). Build cache is
+  shown with it, because it cannot be attributed to a project.
+- **Rest of the system** is what remains of the filesystem's used space.
+
+Image sizes come from `docker images`, which reports each image whole, so
+builds that share base layers are over-counted. Ours is capped at Docker's
+own image total, and the reclaimable figure for images is labelled "up to".
+
+The report reads only. Reclaiming calls the functions `cleanup` already uses
+(`backup_prune_local`, `logs_prune_installer`, the image pruners), one target
+at a time, under the update lock, so there is one set of keep rules. What
+`disk` adds is choosing: at a terminal it offers the reclaimable items by
+number, and `disk prune <backups|logs|images>` takes them by name. Logflare's
+logs, unlimited container logs and a held-back write-ahead log are pointed
+at, not acted on: each has its own command (`logflare purge`,
+`repair apply`) or needs a person to look, and the database and Storage are
+never pruned.
+
+---
+
+## 40. The wiki is the only documentation
+
+Operator documentation used to live in two places: `README.md` and `docs/` in
+the repository, and a wiki built from them by hand. The wiki fell behind within
+weeks (it was missing the `disk` command, database sizing and the whole Windows
+MDM guide), and nobody could tell which copy to trust.
+
+Now the wiki is the only documentation. `docs/` is gone, `README.md` points
+here, and the CLI's help text, generated config comments and warnings link to
+wiki pages. Code comments cite decisions as `Design-Decisions #N`.
+
+The wiki is organised as a playbook, by what the operator is trying to do
+(install, deploy, restore, free disk) rather than by module, because that is how
+it is read: during a task or an incident, not front to back.
+
+The cost is that a code change and its documentation are no longer in one pull
+request. [Contributing](Contributing#editing-this-wiki) says how to keep them
+together.

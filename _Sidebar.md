@@ -1,22 +1,39 @@
 **[Home](Home)**
 
-**Getting started**
-- [Installation](Installation)
-- [Commands](Commands)
+**Set up**
+- [Before you install](Before-You-Install)
+- [Install](Install)
+- [Go live on a domain](Go-Live-on-a-Domain)
 
-**Running it**
-- [Updating](Updating)
-- [Operations](Operations)
-- [Backups](Backups)
-- [Troubleshooting](Troubleshooting)
+**Run it**
+- [Routine checks](Routine-Checks)
+- [Deploy a release](Deploy-a-Release)
+- [Automatic updates](Automatic-Updates)
+- [Roll back](Roll-Back)
+- [Update Supabase](Update-Supabase)
+- [Update the installer](Update-the-Installer)
+- [Backup and restore](Backup-and-Restore)
+- [Offsite backups](Offsite-Backups)
+- [Disk space](Disk-Space)
+- [Change configuration](Change-Configuration)
+- [Stop, tear down, reinstall](Stop-Teardown-Reinstall)
 
-**Configuration**
-- [Reverse proxy and domains](Reverse-Proxy-and-Domains)
+**Features**
+- [Reverse proxy](Reverse-Proxy)
+- [Windows MDM](Windows-MDM)
 - [Azure AD sign-in](Azure-AD-Sign-In)
 - [Auth hardening](Auth-Hardening)
-- [Analytics (Logflare)](Analytics-Logflare)
+- [Logflare analytics](Logflare-Analytics)
+- [Database sizing](Database-Sizing)
 
-**Internals**
+**When things go wrong**
+- [Troubleshooting](Troubleshooting)
+- [Repair](Repair)
+- [Rebuild on a new server](Rebuild-on-a-New-Server)
+
+**Reference**
+- [Command reference](Command-Reference)
+- [Configuration reference](Configuration-Reference)
 - [Architecture](Architecture)
 - [Design decisions](Design-Decisions)
-- [Development](Development)
+- [Contributing](Contributing)

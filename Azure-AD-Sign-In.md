@@ -1,124 +1,66 @@
-> Source: [`docs/AZURE-AD.md`](https://github.com/BrainStation-23/SentinelOps-installer/blob/main/docs/AZURE-AD.md) in the repository. Change it there first, then update this page to match.
+# Azure AD sign-in
 
-Adds Microsoft/Entra ID as a Supabase Auth sign-in provider. Off by default.
+Adds Microsoft Entra ID (Azure AD) as a sign-in provider. Off by default.
 
-```
-Register an app in Entra ID → prompt at install (or `sentinel-ops azure enable`)
-  → write .env → wire docker-compose.yml → restart auth
-```
+## Set it up
 
-## Why this needs more than an `.env` change
+1. **Get the redirect URI** to register:
 
-Upstream's own `.env.example` ships the Azure variables **commented out**, with
-a comment saying so: *"You must ALSO uncomment the matching GOTRUE_EXTERNAL_*
-lines in docker-compose.yml."* Setting `AZURE_ENABLED=true` in `.env` alone does
-nothing — Compose never passes an unreferenced `.env` variable into a
-container. `azure_patch_compose()` (`lib/azure.sh`) is the one place this
-installer edits vendored deployment scaffolding rather than only `.env`, for
-exactly that reason: uncommenting
+   ```
+   <API_EXTERNAL_URL>/auth/v1/callback
+   ```
 
-```
-GOTRUE_EXTERNAL_AZURE_ENABLED: ${AZURE_ENABLED}
-GOTRUE_EXTERNAL_AZURE_CLIENT_ID: ${AZURE_CLIENT_ID}
-GOTRUE_EXTERNAL_AZURE_SECRET: ${AZURE_SECRET}
-GOTRUE_EXTERNAL_AZURE_REDIRECT_URI: ${API_EXTERNAL_URL}/auth/v1/callback
-```
+   e.g. `https://supabase.example.com/auth/v1/callback`. `sentinel-ops azure
+   status` prints the current value. Set your [domain](Go-Live-on-a-Domain)
+   first: the URI follows `API_EXTERNAL_URL`.
 
-in the `auth` service's `environment:` block, and inserting one line upstream
-does not ship at all:
+2. **Register an app in Entra ID** (App registrations → New registration) with
+   that redirect URI (platform: Web). Note its **Application (client) ID** and
+   **Directory (tenant) ID**, and create a **client secret**.
 
-```
-GOTRUE_EXTERNAL_AZURE_URL: ${AZURE_URL:-}
-```
+3. **Enable it** (the installer also asks at install time):
 
-`GOTRUE_EXTERNAL_AZURE_URL` is how `supabase/auth` (gotrue) points at a specific
-tenant instead of Microsoft's multi-tenant `common` endpoint — the field exists
-in gotrue's provider configuration for every OIDC-style provider, upstream's
-compose file simply never wires it for Azure. Without it, sign-in defaults to
-`login.microsoftonline.com/common`, which still works but does not restrict who
-can attempt to sign in to your own directory.
+   ```bash
+   sudo sentinel-ops azure enable     # asks for client ID, secret, tenant ID
+   sudo sentinel-ops azure status
+   ```
 
-Upstream also ships the `REDIRECT_URI` line above as `${API_EXTERNAL_URL}/callback`
-— a bare `/callback` at the Kong root, which has no route once traffic reaches
-the gateway (Kong only maps `/auth/v1/callback`, with `strip_path: true`,
-through to gotrue's own `/callback` handler). `azure_patch_compose()` rewrites
-the path to `/auth/v1/callback` as part of uncommenting it, so the value the
-running container actually uses matches what's registered with Azure. The same
-path is what `_azure_redirect_uri()` prints to the operator to register in
-Entra ID before enabling.
+   Give the tenant ID to restrict sign-in to your own directory. Without it,
+   sign-in uses Microsoft's multi-tenant `common` endpoint.
 
-The patch is idempotent (a line already uncommented, or a `GOTRUE_EXTERNAL_AZURE_URL`
-line already present, is left alone) and re-applied automatically after every
-`sentinel-ops update supabase`, because that command re-syncs `docker-compose.yml`
-from upstream — the same reason `supabase_apply_config` and
-`logflare_configure_supabase` are re-applied there too. `.env` itself is
-preserved across updates, so the values survive on their own; only the compose
-wiring needs redoing.
+   `enable` restarts only the `auth` service.
 
-## Variables
+4. **Test** one sign-in with a Microsoft account. If
+   [`signup` hardening](Auth-Hardening#signup-admin-created-accounts-only) is on,
+   provision the user first.
 
-In `supabase/.env`, written by `azure_apply_config()`:
+Turn it off with `sudo sentinel-ops azure disable`.
 
-| Variable | Purpose |
+## Where the settings live
+
+| Setting | Where |
 |---|---|
-| `AZURE_ENABLED` | `true`/`false` |
-| `AZURE_CLIENT_ID` | Application (client) ID from the Entra ID app registration. Not secret. |
-| `AZURE_SECRET` | The client secret. **Entered by the operator, never generated.** |
-| `AZURE_URL` | `https://login.microsoftonline.com/<tenant-id>`. Only set when a tenant was given; omitted defaults gotrue to the `common` endpoint. |
+| `ENABLE_AZURE_AD`, `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` | `config/installer.env` (not secret) |
+| `AZURE_ENABLED`, `AZURE_CLIENT_ID`, `AZURE_URL` (`https://login.microsoftonline.com/<tenant>`) | `supabase/.env` |
+| `AZURE_SECRET`, the client secret | `supabase/.env` **only**. Entered with echo off, never logged. |
 
-`ENABLE_AZURE_AD`, `AZURE_CLIENT_ID` and `AZURE_TENANT_ID` are also persisted
-(non-secret) in `config/installer.env`, so `sentinel-ops azure status` and a
-later `sentinel-ops azure enable` can show/reuse them. **The client secret is
-never written there** — it lives only in `supabase/.env` (`chmod 600`),
-matching every other Supabase secret. `prompt_secret()` reads it with the
-terminal echo off and it is never passed to `run_logged` or anything else that
-writes to the installer log.
+## How it works
 
-## Redirect URI
+Upstream ships the Azure settings commented out in `docker-compose.yml`, so
+setting `.env` alone does nothing. The installer uncomments the
+`GOTRUE_EXTERNAL_AZURE_*` lines in the `auth` service, adds the
+`GOTRUE_EXTERNAL_AZURE_URL` line upstream doesn't ship (that's how a tenant is
+set), and fixes upstream's redirect path from `/callback` to `/auth/v1/callback`
+(the gateway only routes the latter). It is the one place the installer edits
+upstream's compose file. `update supabase` replaces that file, so the wiring is
+re-applied after every Supabase update.
 
-Register this exact value on the app registration before enabling:
+## If it goes wrong
 
-```
-<API_EXTERNAL_URL>/auth/v1/callback
-```
-
-`sentinel-ops azure status` (and the install summary, when enabled at install
-time) prints the current value.
-
-## Enabling it
-
-At install time, the installer asks. On an existing installation:
-
-```bash
-sudo sentinel-ops azure enable     # prompts for Client ID, secret, tenant
-sudo sentinel-ops azure status
-sudo sentinel-ops azure disable
-```
-
-`enable` writes the configuration, patches `docker-compose.yml` if needed, and
-restarts only the `auth` service (`docker compose up -d --force-recreate auth`)
-— nothing else in the stack is touched.
-
-## Troubleshooting
-
-**"This Supabase release's docker-compose.yml has no Azure AD wiring to
-enable."** The `GOTRUE_EXTERNAL_AZURE_REDIRECT_URI` line `azure_patch_compose()`
-looks for as an anchor is not present at all in this release's compose file —
-upstream restructured it. `.env` is configured correctly; the compose file
-needs the equivalent lines added by hand for this specific release.
-
-**Sign-in redirects but fails immediately.** Almost always a redirect URI
-mismatch — it must match `<API_EXTERNAL_URL>/auth/v1/callback` exactly,
-including scheme and trailing slash (there is none). An installation enabled
-before this path was corrected to include `/auth/v1` still has the old value
-wired into `docker-compose.yml`; run `sentinel-ops repair apply` to re-wire it
-and restart Auth, then update the redirect URI registered in Entra ID to
-match. See [Repairing supabase/.env](Operations#repairing-supabaseenv).
-
-**Works for some accounts and not others.** `AZURE_URL` (the tenant) is unset,
-so gotrue is using the `common` endpoint. Set a tenant ID with
-`sentinel-ops azure enable` to restrict sign-in to one directory.
-
-**Nothing happens after `azure enable`.** Check `sentinel-ops logs supabase`
-for the `auth` container restarting; `sentinel-ops status` reports whether Auth
-is healthy.
+| What you see | Do |
+|---|---|
+| Sign-in redirects, then fails immediately | Redirect URI mismatch. It must equal `<API_EXTERNAL_URL>/auth/v1/callback` exactly (scheme, no trailing slash). Installs enabled before the path was corrected still use the old one: `sudo sentinel-ops repair apply`, then update the URI in Entra ID. |
+| Works for some accounts and not others | No tenant set, so the `common` endpoint is used. `azure enable` again with the tenant ID. |
+| "This Supabase release's docker-compose.yml has no Azure AD wiring to enable" | Upstream restructured its compose file. `.env` is right; the compose lines need adding by hand for this release. |
+| Nothing happens after `azure enable` | `sudo sentinel-ops logs supabase` for the `auth` container; `status` shows whether Auth is healthy. |
+| First-time SSO user refused | `signup` hardening is on and the user has no account yet. Provision them first. |

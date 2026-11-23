@@ -1,119 +1,154 @@
-> Source: [`README.md`](https://github.com/BrainStation-23/SentinelOps-installer/blob/main/README.md) in the repository. Change it there first, then update this page to match.
+# Architecture
 
-## Runtime architecture
+What runs where, what is on disk, and how the installer changes it safely.
+
+## What runs
 
 ```
                 Internet
                    │
                    ▼
-          your reverse proxy          ← you manage this
+          your reverse proxy              ← yours (Zoraxy, nginx, …)
               ┌────┴─────┐
               ▼          ▼
-      127.0.0.1:8000   127.0.0.1:41820
-      Supabase gateway  Sentinel Ops frontend
-              │        (Node, Nitro SSR server)
-              ▼
-         PostgreSQL ──► Logflare / vector
+      127.0.0.1:41820   127.0.0.1:8000
+      Sentinel Ops       Supabase gateway (Kong / Envoy)
+      frontend               │
+      (Node, Nitro SSR)      ├── Auth (gotrue), REST (PostgREST), Storage,
+                             │   Realtime, Edge Functions, Studio
+                             ▼
+                         PostgreSQL ──► Logflare + vector (analytics)
+
+      :9443  MDM proxy (Caddy, optional) ──► frontend, Windows check-ins only
 ```
 
-**No reverse proxy is installed.** TLS, certificates and routing stay with the
-host, to be handled however that host already does it. The installer's job is to
-expose two stable upstreams and tell you what they are:
+| Component | Container(s) | Managed by |
+|---|---|---|
+| Supabase | `supabase-*` (a dozen services) | upstream's Docker Compose files, plus the installer's overlays |
+| Analytics | `analytics` (Logflare), `vector` | upstream's optional `docker-compose.logs.yml` overlay |
+| Frontend | `sentinel-ops-frontend` | `docker run` by the installer |
+| MDM proxy | Caddy, optional | `docker run` by the installer |
+| Reverse proxy on 443 | none | you |
 
-| Upstream | Default |
-|---|---|
-| Frontend | `127.0.0.1:41820` |
-| Supabase API (Kong) | `127.0.0.1:8000` |
+**No reverse proxy is installed on 443.** The installer guarantees two stable
+upstreams and prints them. See [Design decisions #7](Design-Decisions#7-no-reverse-proxy-is-installed).
 
-The frontend's default is deliberately not 3000: Supabase's own Studio always
-claims that port, and Kong/Postgres/the pooler always claim 8000/5432/6543, so
-those four are never offered. `sentinel-ops install` validates whatever port
-you choose against this list and against anything else already listening,
-before it ever tries to bind it.
+**Where things listen.** A fresh install defaults to LAN access: the frontend on
+every interface and both ports open to private ranges in the firewall.
+`network disable` or `domain set` puts the frontend on loopback. Supabase's
+gateway always binds `0.0.0.0:8000` (upstream's compose file); the firewall's
+`default deny incoming` keeps it off the internet. Logflare's port 4000 is never
+published.
 
-Where they listen depends on the mode. A fresh install defaults to **LAN
-access**: the frontend binds to every interface and the firewall opens both
-ports to private address ranges only. `sentinel-ops network disable`, or moving
-to a domain with `sentinel-ops domain set`, binds the frontend back to loopback
-(`APP_BIND=127.0.0.1`), so only a proxy on this host reaches it. Kong always
-publishes on `0.0.0.0:8000` (upstream's default), and the firewall's `default
-deny incoming` is what keeps it off the internet. Supabase's own Kong gateway is
-left in place rather than duplicated.
+**Frontend.** A TanStack Start / Nitro application: it renders HTML on the
+server, so it runs as `node .output/server/index.mjs` as an unprivileged user,
+with no source and no `node_modules` in the image. It reads its Supabase URL and
+key from the environment at runtime (`/runtime-config.js`), so a URL change needs
+a restart, not a rebuild. Only the publishable (anon) key reaches the browser.
 
-See [Reverse proxy and domains](Reverse-Proxy-and-Domains) for nginx, Caddy and Traefik
-examples, and the WebSocket/upload-size gotchas worth knowing about.
-
-## Layout on the server
+## Files on the server
 
 ```
 /opt/sentinel-ops/
-├── bin/sentinel-ops         the CLI (symlinked to /usr/local/bin)
-├── lib/                     installer modules
-├── assets/                  Dockerfile / compose templates
+├── bin/sentinel-ops          the CLI (linked from /usr/local/bin)
+├── lib/                      installer modules
+├── assets/                   Dockerfile and templates
 ├── config/
-│   ├── installer.env        persisted configuration
-│   ├── deploy_key           chmod 600, used only for Git
-│   ├── known_hosts          pinned Git host key
-│   └── restic-<role>.pass/.env   3-2-1 repository credentials, chmod 600
+│   ├── installer.env         the installer's settings
+│   ├── deploy_key            chmod 600, used only for Git
+│   ├── known_hosts           pinned Git host key
+│   ├── restic-<role>.pass/.env   backup repository credentials, chmod 600
+│   └── mdm-proxy/            MDM proxy certificate, Cloudflare token
 ├── supabase/
-│   ├── .env                 ← secrets and state; never regenerated
-│   ├── docker-compose.yml
-│   └── volumes/             database data, storage, edge functions
-├── app/                     the Sentinel Ops checkout
-│   ├── .env                 generated from Supabase config
-│   └── supabase/{migrations,functions}
-├── backups/<timestamp>/     database.sql, storage.tar.gz, functions.tar.gz,
-│                            config.tar.gz, checksums.txt, metadata.txt
-├── logs/                    installer and auto-update logs
-├── .installer-prev/         installer copy replaced by the last self-update
-└── .state/                  deployed commit, image, versions, phase markers
+│   ├── .env                  secrets and settings; secrets never regenerated
+│   ├── docker-compose.yml    upstream's, replaced on update supabase
+│   ├── docker-compose.logs.yml               upstream's analytics overlay
+│   ├── docker-compose.sentinel-*.yml         the installer's overlays (below)
+│   └── volumes/              database data, Storage files, edge functions
+├── app/                      the application checkout
+├── backups/<timestamp>/      local backups
+├── logs/                     installer and auto-update logs
+├── .installer-prev/          installer copy replaced by the last self-update
+└── .state/                   deployed commit and image, versions, phase markers, update lock
 ```
+
+## The installer's overlays
+
+Upstream's `docker-compose.yml` is replaced on every `update supabase`, so the
+installer never edits it to add settings (Azure AD's commented-out lines are the
+one exception). It generates its own Compose files instead, registered in
+`COMPOSE_FILE` in `supabase/.env`, the mechanism upstream uses for its own
+optional overlays. They are rewritten on install, `update supabase` and
+`repair apply`. **Don't edit them**; change `installer.env`.
+
+| Overlay | Sets | Page |
+|---|---|---|
+| `docker-compose.sentinel-auth.yml` | gotrue hardening settings | [Auth hardening](Auth-Hardening) |
+| `docker-compose.sentinel-storage.yml` | Storage upload limit (4 GiB) | [Reverse proxy](Reverse-Proxy#things-that-will-bite-you) |
+| `docker-compose.sentinel-logging.yml` | container log limits | [Disk space](Disk-Space#container-logs) |
+| `docker-compose.sentinel-db-tuning.yml` | Postgres and PostgREST sizing | [Database sizing](Database-Sizing) |
+| `docker-compose.sentinel-analytics.yml` | Logflare's remote or BigQuery backend | [Logflare analytics](Logflare-Analytics) |
+
+Because `COMPOSE_FILE` decides which services exist, run Compose from
+`supabase/` without `-f`: `cd /opt/sentinel-ops/supabase && docker compose ps`.
+
+## How an application update stays safe
+
+```
+build new image (tagged :<git-sha>)
+      ↓
+back up the database
+      ↓
+run migrations (jobs paused), deploy functions
+      ↓
+verify the image on a staging container
+      ↓
+swap the live container
+      ↓
+health check ──fail──► automatic rollback to the previous image
+```
+
+- Nothing running changes until the new image has built.
+- Images are tagged by commit, and cleanup always keeps the previous one, so
+  there is always something to roll back to.
+- Each migration runs in one transaction with the row that records it.
+- `rollback` never reverts schema; it names the backup instead.
+- One update at a time: `update`, `rollback` and auto-update take
+  `.state/update.lock`.
 
 ## Idempotency
 
-Every expensive installation phase is guarded by a marker in `.state/phases/`.
-If an install fails at the frontend build, fixing the problem and re-running
-resumes from there: Supabase is not reinstalled, secrets are not regenerated,
-volumes are not deleted and the repository is not re-cloned. `--force` re-runs
-completed phases deliberately.
+Every expensive install phase leaves a marker in `.state/phases/`. Re-running a
+failed install resumes: Supabase isn't reinstalled, secrets aren't regenerated,
+volumes aren't deleted, the repository isn't re-cloned. `--force` re-runs
+completed phases.
 
 ## Secrets
 
-- Secrets are generated by Supabase's own setup, or by the installer on the
-  fallback path. They are **never** requested from the operator, with one
-  exception: an Azure AD client secret, if you choose to enable that sign-in
-  provider, is a real external credential and has to come from you — see
-  [Azure AD sign-in](Azure-AD-Sign-In) below. It is entered with the terminal
-  echo off, written only to `supabase/.env`, and never logged.
-- Nothing secret is printed during installation or written to installer logs.
-  `sentinel-ops credentials` is the one disclosure point, masked by default.
-- The **service-role key is never given to the frontend**. Only the publishable
-  (anon) key reaches the build, because anything in a Vite bundle is shipped to
-  the browser.
-- `config/deploy_key` is `chmod 600`, used only via `GIT_SSH_COMMAND`, and
-  excluded from the Docker build context.
+- Generated by Supabase's setup (or the installer's fallback) once, and never
+  requested from the operator, except the Azure AD client secret, the Turnstile
+  secret and the Cloudflare token, which are real external credentials.
+- Never printed during installation or written to logs. `sentinel-ops
+  credentials` is the one disclosure point, masked by default.
+- The service-role key never reaches the browser bundle.
+- The deploy key is `chmod 600`, used only for Git, and excluded from the Docker
+  build context.
 
 ## Frontend build
 
-The default build mode is **`docker`**: dependency install and the build run
-inside a multi-stage image, so the server needs no JavaScript toolchain and the
-build is reproducible.
+The build runs inside Docker (multi-stage), so the server needs no JavaScript
+toolchain. Dependencies install from whichever lockfile the repository keeps
+(`bun.lock`, `pnpm-lock.yaml`, `yarn.lock`, then `package-lock.json`), always
+from the lock. The builder is `node:22-alpine`. Nitro's preset is pinned to
+`node-server` inside the build layer. A `Dockerfile` in the application
+repository wins over the installer's template in `assets/app/`.
 
-Dependencies are installed from whichever lockfile the repository actually
-maintains — `bun.lock`, `pnpm-lock.yaml`, `yarn.lock`, then `package-lock.json`,
-most specific first — and always from the lock rather than resolving afresh. The
-builder is `node:22-alpine`, which several of the application's dependencies
-require.
+## Supported systems
 
-The application is a **TanStack Start / Nitro** app: it server-renders its HTML,
-so there is no static bundle to host. The build pins Nitro's `node-server`
-preset (the repository targets `netlify`; the override applies inside the build
-layer only) and the runtime image runs `node .output/server/index.mjs` as an
-unprivileged user — no source, no `node_modules`, no build toolchain.
+| Family | Distributions |
+|---|---|
+| Debian | Debian, Ubuntu, and derivatives via `ID_LIKE` |
+| RHEL | RHEL, CentOS, Fedora, Rocky, AlmaLinux |
 
-`assets/app/Dockerfile` and `.dockerignore` belong in the application
-repository. Until they are committed there, the installer copies its own
-templates into the checkout; a `Dockerfile` already present in the repo always
-wins.
-
-For why each of these choices was made, see [Design decisions](Design-Decisions).
+Linux only. Docker is checked at three levels: the binary exists, the daemon
+answers, a container actually runs.
