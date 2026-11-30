@@ -19,6 +19,7 @@ Every setting is listed in the [configuration reference](Configuration-Reference
 | `LOGFLARE_BACKEND` | `sentinel-ops logflare backend <local\|remote\|bigquery>` |
 | `LOGFLARE_RETENTION_DAYS` | `sentinel-ops logflare retention <days\|off>` |
 | Azure AD | `sentinel-ops azure enable` / `disable` |
+| Auth email (`ENABLE_SMTP`, `SMTP_*`, `ENABLE_EMAIL_AUTOCONFIRM`) | `sentinel-ops smtp enable` / `disable` / `autoconfirm on\|off` ([Auth email (SMTP)](Auth-Email-SMTP)) |
 | Auth hardening (`AUTH_*`, `TURNSTILE_SITE_KEY`) | `sentinel-ops auth enable` / `disable <feature>`; or edit, then `sentinel-ops repair apply` |
 | `STORAGE_FILE_SIZE_LIMIT` | edit, then `sentinel-ops repair apply` (recreates `storage`) |
 | `DB_TUNING`, `DB_TUNING_MEMORY_MB`, `DB_TUNING_CPUS` | edit, then `sentinel-ops repair apply` (recreates `db` and `rest`; [Database sizing](Database-Sizing)) |

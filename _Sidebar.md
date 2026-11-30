@@ -35,6 +35,7 @@
 - [Reverse proxy](Reverse-Proxy)
 - [Windows MDM](Windows-MDM)
 - [Azure AD sign-in](Azure-AD-Sign-In)
+- [Auth email (SMTP)](Auth-Email-SMTP)
 - [Auth hardening](Auth-Hardening)
 - [Logflare analytics](Logflare-Analytics)
 - [Database sizing](Database-Sizing)

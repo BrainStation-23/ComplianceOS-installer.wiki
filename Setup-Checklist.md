@@ -101,6 +101,9 @@ never in chat, e-mail or a ticket; the "Secret" column says which are.
 | Turnstile **secret key** | Cloudflare | **yes** | `auth enable captcha` |
 | Entra **Application (client) ID**, **Directory (tenant) ID** | Identity | no | `azure enable` |
 | Entra **client secret value**, and its expiry date | Identity | **yes** | `azure enable` |
+| SMTP **host**, **port**, **user**, **from address** | Mail admin or provider | no | `smtp enable` |
+| SMTP **password or API key** | Mail admin or provider | **yes** | `smtp enable` |
+| Outbound access to the SMTP host and port | Infrastructure | | `smtp enable` |
 | MDM hostname resolves, DNS only | DNS | | `mdm-proxy enable` |
 | Port 9443 reaches the server from outside | Infrastructure | | `mdm-proxy status` |
 | Cloudflare **API token** (Edit zone DNS) | Cloudflare | **yes** | `mdm-proxy enable --cloudflare` |
@@ -115,10 +118,10 @@ never in chat, e-mail or a ticket; the "Secret" column says which are.
 
 1. [Before you install](Before-You-Install) and [Install](Install). You need the
    server, outbound access and the deploy key. The install asks about Logflare,
-   Microsoft sign-in and hardening: answer **no** to anything you don't have the
+   Microsoft sign-in, SMTP and hardening: answer **no** to anything you don't have the
    values for yet, and turn it on later with its own command.
 2. [Go live on a domain](Go-Live-on-a-Domain), once DNS and the proxy are ready.
-3. Microsoft sign-in, auth hardening, Windows MDM, offsite backups and the log
+3. Auth email (SMTP), Microsoft sign-in, auth hardening, Windows MDM, offsite backups and the log
    backend, in any order, as their values arrive. Each feature page starts with
    what it needs.
 4. Hand over to the Sentinel Ops administrator:
@@ -135,6 +138,7 @@ Put these in a shared calendar, with the person who renews them:
 | MDM certificate from the proxy's files | every ~60–90 days (ACME) | automatic on the same server; a copy job if Zoraxy is elsewhere | nothing; `mdm-proxy status` warns when it is close |
 | Backup storage credentials | per the storage admin's policy | Storage admin | `sudo sentinel-ops remote <role> configure` |
 | BigQuery service-account key | per your Google Cloud policy | Storage admin | `sudo sentinel-ops logflare backend bigquery` |
+| SMTP password or API key | per the mail provider's policy, or when rotated | Mail admin | `sudo sentinel-ops smtp enable` with the new password (Auth mail fails until you do) |
 | Turnstile secret | only if rotated in Cloudflare | Cloudflare admin | `sudo sentinel-ops auth enable captcha` (password sign-in fails until you do) |
 
 People leave, too: when someone who received a secret leaves, have the owner

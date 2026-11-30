@@ -31,7 +31,7 @@ sudo sentinel-ops update all
    - `supabase/volumes/storage`: uploaded files
    - `supabase/volumes/functions`: deployed edge functions
 3. Re-applies everything the installer owns, which an upstream refresh would
-   otherwise undo: the URLs, Logflare settings, Azure AD wiring, auth hardening,
+   otherwise undo: the URLs, Logflare settings, Azure AD wiring, Auth email (SMTP), auth hardening,
    the Storage upload limit, database sizing and container log limits.
 4. Pulls images, restarts, health-checks, verifies Logflare.
 5. Removes older tags of the Supabase images it no longer uses.

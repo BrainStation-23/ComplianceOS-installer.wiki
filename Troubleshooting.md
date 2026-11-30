@@ -174,6 +174,7 @@ sudo sentinel-ops domain status   # "Uploads": pushes one chunk through the prox
 | What you see | Do |
 |---|---|
 | Every password sign-in rejected | CAPTCHA is on and the app doesn't send the token, or the secret was rotated: `sudo sentinel-ops auth status` |
+| No confirmation, recovery or invite mail; "Error sending ... email" | [Auth email (SMTP): if it goes wrong](Auth-Email-SMTP#if-it-goes-wrong) |
 | Microsoft sign-in fails right after redirecting | [Azure AD sign-in: if it goes wrong](Azure-AD-Sign-In#if-it-goes-wrong) |
 | Redirected to the wrong address after sign-in | `SITE_URL` is wrong: [Change configuration](Change-Configuration) |
 | Everyone signed out after a restore | Config was restored, so the JWT secret changed. Expected when [rebuilding](Rebuild-on-a-New-Server); otherwise decline that step. |

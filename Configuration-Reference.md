@@ -4,7 +4,7 @@ Every setting in `/opt/sentinel-ops/config/installer.env`, with its default.
 [Change configuration](Change-Configuration) says how to apply each one.
 
 Secrets are never in this file. They live in `supabase/.env` (Supabase,
-Logflare, Azure AD and Turnstile secrets, the MDM proxy secret),
+Logflare, Azure AD and Turnstile secrets, the SMTP password, the MDM proxy secret),
 `config/restic-<role>.pass`/`.env` (backup repositories) and
 `config/mdm-proxy/cloudflare.ini` (the Cloudflare token), all readable by root
 only.
@@ -51,6 +51,20 @@ only.
 | `ENABLE_AZURE_AD` | `false` |
 | `AZURE_CLIENT_ID` | empty |
 | `AZURE_TENANT_ID` | empty (multi-tenant `common` endpoint) |
+
+## Auth email (SMTP)
+
+| Setting | Default |
+|---|---|
+| `ENABLE_SMTP` | `false` |
+| `ENABLE_EMAIL_AUTOCONFIRM` | `true` (`false` once SMTP is enabled) |
+| `SMTP_HOST` | empty (`supabase/.env` keeps upstream's `supabase-mail` placeholder) |
+| `SMTP_PORT` | `587` |
+| `SMTP_USER` | empty |
+| `SMTP_ADMIN_EMAIL` | empty (the from address) |
+| `SMTP_SENDER_NAME` | `Sentinel Ops` |
+
+The SMTP password is in `supabase/.env` only. See [Auth email (SMTP)](Auth-Email-SMTP).
 
 ## Auth hardening
 

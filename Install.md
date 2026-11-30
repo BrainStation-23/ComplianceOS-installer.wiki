@@ -23,7 +23,7 @@ To install from a branch other than `main`, clone with `--branch <name>`.
 Every question has a default. Press Enter to accept it.
 
 Answer **no** to any optional feature whose values you don't have yet (Microsoft
-sign-in, CAPTCHA, a remote log backend). Waiting on another team shouldn't hold up
+sign-in, SMTP, CAPTCHA, a remote log backend). Waiting on another team shouldn't hold up
 the install: each feature has its own command to turn it on later.
 
 | Question | Default | Notes |
@@ -35,6 +35,7 @@ the install: each feature has its own command to turn it on later.
 | Application repository and branch | `sentinel-ops`, `main` | |
 | Logflare analytics | yes | Then where to keep the logs (this server, a remote Postgres, BigQuery) and for how many days (7 offered). See [Logflare analytics](Logflare-Analytics). |
 | Azure AD sign-in | no | See [Azure AD sign-in](Azure-AD-Sign-In). |
+| Real SMTP server for Auth emails | no | Then: enable email autoconfirm, yes. Without SMTP, accounts activate without a confirmation mail and password recovery doesn't work. See [Auth email (SMTP)](Auth-Email-SMTP). |
 | Five auth hardening features | no to each | See [Auth hardening](Auth-Hardening). |
 | Enable `ufw` | yes, when it is inactive | See [firewall](Before-You-Install#firewall). |
 

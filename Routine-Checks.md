@@ -20,6 +20,7 @@ running and healthy, and warns when something needs attention:
 | Backups | Latest local backup, retention, last replication for each [offsite role](Offsite-Backups), whether the schedule is on |
 | URLs | Mode (loopback, LAN, domain), the public URLs and the two upstreams for the proxy |
 | Azure AD | On or off, and the redirect URI to register |
+| Auth email | SMTP server and from address, or the placeholder; whether autoconfirm is on |
 | Auth hardening | Each feature, and whether HIBP and CAPTCHA can still reach their APIs |
 | History | Installed, last update, last installer update, previous commit, latest backup |
 

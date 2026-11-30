@@ -37,7 +37,7 @@ rarely controls DNS, Cloudflare, the firewall or Microsoft Entra ID. See
 3. [Install](Install)
 4. [Go live on a domain](Go-Live-on-a-Domain): TLS and a reverse proxy (Zoraxy, nginx, Caddy, Traefik)
 5. [Set up offsite backups](Offsite-Backups)
-6. Optional: [Windows MDM](Windows-MDM), [Azure AD sign-in](Azure-AD-Sign-In), [Auth hardening](Auth-Hardening)
+6. Optional: [Windows MDM](Windows-MDM), [Auth email (SMTP)](Auth-Email-SMTP), [Azure AD sign-in](Azure-AD-Sign-In), [Auth hardening](Auth-Hardening)
 
 ### Run it day to day
 

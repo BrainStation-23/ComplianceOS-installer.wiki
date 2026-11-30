@@ -74,6 +74,7 @@ on the server. Most commands need root.
 | Command | Does | Runbook |
 |---|---|---|
 | `azure [status\|enable\|disable]` | Microsoft Entra ID sign-in | [Azure AD sign-in](Azure-AD-Sign-In) |
+| `smtp [status\|enable\|disable\|autoconfirm on\|off]` | Outbound mail for sign-up, recovery and invites, or email autoconfirm without it | [Auth email (SMTP)](Auth-Email-SMTP) |
 | `auth [status\|enable <feature>\|disable <feature>]` | `signup`, `password-policy`, `hibp`, `captcha`, `rate-limit` | [Auth hardening](Auth-Hardening) |
 | `logflare [status\|enable\|disable]` | Analytics on or off; collected logs are kept | [Logflare analytics](Logflare-Analytics) |
 | `logflare purge [--older-than DAYS]` | Delete collected logs | [Logflare analytics](Logflare-Analytics#delete-collected-logs) |
