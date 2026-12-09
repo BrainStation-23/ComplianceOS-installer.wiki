@@ -1159,3 +1159,25 @@ send back (and which items are secret). The deployer works from a
 [setup checklist](Setup-Checklist): make the decisions, send the requests, collect
 the values on a handover sheet, then install with everything on hand. Secrets that
 expire go in a calendar with whoever renews them.
+
+## 42. A baseline runs only on an empty database; elsewhere it is recorded, not run
+
+Once the app replaces its oldest migrations with a baseline (app issue #936), the
+baseline has a version no server has recorded. Run as an ordinary migration, it
+would fail on every installed server on the first object that already exists,
+and its guard stops it on purpose.
+
+So the installer runs the baseline only on a database with no tables in
+`public`, and skips the files it covers. Everywhere else, it applies whatever
+the baseline covers that is still missing (from the release tags), then records
+the baseline's row without running its SQL. Versions covered by a recorded
+baseline count as recorded, so a server built from a baseline never replays the
+retired files. Rows are never removed, so a rollback to an older image keeps
+working.
+
+Recording a row changes no schema. A fingerprint that doesn't match therefore
+warns, and the warning stays in `status`, but it doesn't block: blocking would
+stop updates over drift that existed before the update. The fingerprint
+describes the covered release exactly, so it is compared only when the
+database is at that release. A server that already has later releases can't
+be compared against it.

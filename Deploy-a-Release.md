@@ -77,6 +77,53 @@ table the Supabase CLI uses. Two files with the same version prefix are refused
 before anything runs. If a migration fails, see
 [Troubleshooting: a migration failed](Troubleshooting#a-migration-failed).
 
+### Releases, retired migrations and baselines
+
+The app lists every release's migrations in `supabase/releases.json`. Releases
+are tagged (`v1.1.0`), and an update fetches the tags. With that list:
+
+- A released migration that is missing from the server's database is applied
+  from the checkout. If it was retired from the checkout, it is read from its
+  release tag instead. The update log names the source of each file:
+  `(from checkout)`, `(from v1.0.0)` or `(unreleased, from checkout)`.
+- A released file that was edited in the checkout, a missing tag, or a tag
+  whose file differs from the list stops the update before anything runs.
+- `status` and `repair check` show the database's release:
+  `Database: release 1.1.0`, or `release 1.0.0, behind: target 1.1.0`.
+
+Now and then a release ships a **baseline**: one migration that builds what
+every migration up to an older release builds. That older release's files
+leave the checkout. The update handles a baseline in one of three ways:
+
+| The server | What the update does | The log shows |
+|---|---|---|
+| New: the database has no tables yet | Runs the baseline instead of the files it covers; nothing is read from tags | `…_baseline_v1_1_0.sql (baseline, on an empty database)` |
+| Has every release the baseline covers | Records the baseline without running it | `(baseline of release 1.1.0, recorded without running it)` |
+| Is older than the release the baseline covers | First applies the missing releases from their tags, then records the baseline | `(from v1.1.0)` lines, then the same as above |
+
+Rows already recorded are never removed. A [rollback](Roll-Back) to an older
+image still finds every migration it knows.
+
+#### Fingerprint warnings
+
+A baseline carries a fingerprint: a hash of the schema of the release it
+covers. The update compares it only when the database is exactly at that
+release, which is the third case in the table. A server that already has later
+releases logs `Fingerprint not compared`, which is normal. If the schema
+differs, the update says so and records the baseline anyway:
+
+```text
+[WARN]   The schema differs from release 1.1.0: fingerprint 3f2a…, recorded b8ec…
+[WARN]   It differed before this update: recording the baseline changes no schema. Recorded anyway.
+```
+
+`status` and `repair check` then show `Schema: differs from release 1.1.0`. The
+database's schema lines are kept in `.state/schema-1.1.0.lines`. To see what
+differs, compare that file with the output of the app's
+`supabase/baselines/fingerprint.sql` on a fresh install of that release. The
+usual cause is an object that was created or changed by hand. Once it is fixed,
+delete `.state/schema-differs` to clear the warning.
+
 ## Deploy a different branch
 
 ```bash
